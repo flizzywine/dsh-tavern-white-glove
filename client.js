@@ -4,7 +4,17 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const name = 'dsh-tavern-pure-writer'
+    const USE_DEFAULT = '__default__'
     const modelKey = selection => selection ? JSON.stringify([selection.provider, selection.model]) : ''
+    const findModelLabel = (catalog, selection) => {
+      if (!selection) return '跟随前台'
+      const group = catalog?.find(item => item.provider === selection.provider)
+      const entry = group?.models?.find(item => item.id === selection.model)
+      return entry?.name || selection.model
+    }
+    const renderModelGroups = catalog => catalog?.map(group =>
+      h('optgroup', { key: group.provider, label: group.providerName || group.provider },
+        group.models.map(model => h('option', { key: model.id, value: modelKey({ provider: group.provider, model: model.id }) }, model.name || model.id))))
 
     function Settings({ ui, gameId, visible }) {
       const [settings, setSettings] = React.useState(null)
@@ -37,25 +47,42 @@ window.__ModuleLoader__.load({
         finally { setSaving(false) }
       }
 
-      const selected = modelKey(settings?.selection)
-      const missing = selected && !catalog?.some(group => group.provider === settings.selection.provider && group.models.some(model => model.id === settings.selection.model))
+      const defaultSelected = modelKey(settings?.defaultSelection)
+      const defaultMissing = defaultSelected && !catalog?.some(group => group.provider === settings.defaultSelection.provider && group.models.some(model => model.id === settings.defaultSelection.model))
+      const override = settings?.override === true
+      const gameSelected = override ? modelKey(settings?.selection) : USE_DEFAULT
+      const gameMissing = override && gameSelected && !catalog?.some(group => group.provider === settings.selection.provider && group.models.some(model => model.id === settings.selection.model))
       return h('div', { className: 'dsh-tavern-status dsh-local-settings' },
         h('div', { className: 'dsh-tavern-status-body' },
           h('div', { className: 'dsh-local-section' },
             h('label', { className: 'dsh-tavern-background-task' }, '由白手套接管本局写作流程',
               h('input', { type: 'checkbox', role: 'switch', checked: settings?.enabled ?? false, disabled: !settings || saving,
                 onChange: event => void save({ enabled: event.target.checked }) })),
-            h('label', null, '白手套模型',
-              h('select', { value: selected, disabled: !settings || saving,
+            h('label', null, '默认白手套模型（新对局生效）',
+              h('select', { value: defaultSelected, disabled: !settings || saving,
                 onChange: event => {
                   const value = event.target.value
                   const [provider, model] = value ? JSON.parse(value) : []
-                  void save({ selection: value ? { provider, model } : null })
+                  void save({ defaultSelection: value ? { provider, model } : null })
                 } },
               h('option', { value: '' }, '跟随前台'),
-              missing ? h('option', { value: selected }, settings.selection.model + (catalog ? '（已不可用）' : '')) : null,
-              catalog?.map(group => h('optgroup', { key: group.provider, label: group.providerName || group.provider },
-                group.models.map(model => h('option', { key: model.id, value: modelKey({ provider: group.provider, model: model.id }) }, model.name || model.id)))))),
+              defaultMissing ? h('option', { value: defaultSelected }, settings.defaultSelection.model + (catalog ? '（已不可用）' : '')) : null,
+              renderModelGroups(catalog))),
+            h('label', null, '本局白手套模型',
+              h('select', { value: gameSelected, disabled: !settings || saving,
+                onChange: event => {
+                  const value = event.target.value
+                  if (value === USE_DEFAULT) {
+                    void save({ useDefault: true })
+                    return
+                  }
+                  const [provider, model] = value ? JSON.parse(value) : []
+                  void save({ selection: value ? { provider, model } : null })
+                } },
+              h('option', { value: USE_DEFAULT }, '跟随默认（' + findModelLabel(catalog, settings?.defaultSelection) + '）'),
+              h('option', { value: '' }, '跟随前台'),
+              gameMissing ? h('option', { value: gameSelected }, settings.selection.model + (catalog ? '（已不可用）' : '')) : null,
+              renderModelGroups(catalog))),
             !settings && !error ? h('p', { role: 'status' }, '正在读取本局配置…') : null,
             error ? h('p', { role: 'alert', className: 'dsh-local-warning' }, error) : null,
             modelError ? h('p', { role: 'alert', className: 'dsh-local-warning' }, '读取模型列表失败。') : null,

@@ -79,12 +79,12 @@ test('按对局保存接管开关，默认采用前台请求模型并允许单�
     gameId, frame, context, foregroundSelection: foreground
   })
 
-  assert.deepEqual(await call('settings'), { enabled: true, selection: null })
+  assert.deepEqual(await call('settings'), { enabled: true, selection: null, defaultSelection: null, override: false })
   await prepare('game')
   assert.deepEqual(calls.at(-1), foreground)
   await Promise.all([call('save-settings', { enabled: false }), call('save-settings', { selection: independent })])
   assert.equal(await preparation.forGame('game'), null)
-  assert.deepEqual(await call('settings'), { enabled: false, selection: independent })
+  assert.deepEqual(await call('settings'), { enabled: false, selection: independent, defaultSelection: null, override: true })
   await prepare('another-game')
   assert.deepEqual(calls.at(-1), foreground)
   await call('save-settings', { enabled: true })
@@ -93,6 +93,66 @@ test('按对局保存接管开关，默认采用前台请求模型并允许单�
   await assert.rejects(call('save-settings', { selection: { ...independent, model: 'removed' } }), /模型已不可用/)
   await call('save-settings', { selection: null })
   await prepare('game')
+  assert.deepEqual(calls.at(-1), foreground)
+})
+
+test('支持设置全局默认白手套模型，新开对局自动沿用且允许单局覆盖或恢复默认', async () => {
+  const handlers = new Map()
+  const savedGames = new Map()
+  let savedPlugin = null
+  const calls = []
+  const foreground = { provider: 'fixture', model: 'writer', reasoningEffort: 'high' }
+  const defaultModel = { provider: 'fixture', model: 'flash' }
+  const specialModel = { provider: 'fixture', model: 'pro' }
+  const preparation = createWritingPreparation({
+    allowed: async () => true,
+    readSources: () => ({ listSkills: () => [] }),
+    runAgent: (_owner, task) => calls.push(task.selection)
+  })
+  apply({ tavern: {
+    capabilities: { writingPreparation: 8 },
+    handle: (name, handler) => handlers.set(name, handler),
+    readGameData: async ({ gameId }) => structuredClone(savedGames.get(gameId)),
+    saveGameData: async ({ gameId, data }) => savedGames.set(gameId, structuredClone(data)),
+    readPluginData: async () => structuredClone(savedPlugin),
+    savePluginData: async ({ data }) => { savedPlugin = structuredClone(data) },
+    taskModels: async () => ({ catalog: [{ provider: 'fixture', models: [{ id: 'flash' }, { id: 'pro' }] }] }),
+    writingPreparation: value => preparation.register('pure-writer', value)
+  } })
+  const call = (gameId, action, args) => handlers.get('dsh-tavern-pure-writer/' + action)({ gameId, ...args })
+  const prepare = async gameId => preparation.prepare(await preparation.forGame(gameId), {
+    gameId, frame, context, foregroundSelection: foreground
+  })
+
+  // 设置全局默认模型
+  assert.deepEqual(await call('game-1', 'save-settings', { defaultSelection: defaultModel }), {
+    enabled: true, selection: defaultModel, defaultSelection: defaultModel, override: false
+  })
+  // 新开对局无需再选，自动沿用默认模型
+  assert.deepEqual(await call('game-2', 'settings'), {
+    enabled: true, selection: defaultModel, defaultSelection: defaultModel, override: false
+  })
+  await prepare('game-2')
+  assert.deepEqual(calls.at(-1), defaultModel)
+
+  // 单局可覆盖为其他模型或单独覆盖为跟随前台
+  await call('game-2', 'save-settings', { selection: specialModel })
+  await prepare('game-2')
+  assert.deepEqual(calls.at(-1), specialModel)
+  await call('game-2', 'save-settings', { selection: null })
+  await prepare('game-2')
+  assert.deepEqual(calls.at(-1), foreground)
+
+  // 单局恢复跟随默认
+  assert.deepEqual(await call('game-2', 'save-settings', { useDefault: true }), {
+    enabled: true, selection: defaultModel, defaultSelection: defaultModel, override: false
+  })
+  await prepare('game-2')
+  assert.deepEqual(calls.at(-1), defaultModel)
+
+  // 清除全局默认后回退到跟随前台
+  await call('game-1', 'save-settings', { defaultSelection: null })
+  await prepare('game-2')
   assert.deepEqual(calls.at(-1), foreground)
 })
 
