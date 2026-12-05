@@ -45,7 +45,7 @@ test('查询额度用完后自动交接最终回复，变量事实无需调用�
   }, async task => {
     assert.deepEqual(task.tools.map(tool => tool.name), ['load_writing_skill', 'find_worldbook', 'recall_memory', 'read_variable_summary'])
     assert.equal(task.stopToolsWhen, undefined)
-    assert.equal(task.maxToolCalls, 13)
+    assert.equal(task.maxToolCalls, 6)
     assert.match(task.prompt, /最终回复里只输出 JSON/)
     await task.call('read_variable_summary', { query: '余额' })
     for (let i = 1; i < task.maxToolCalls; i++) await task.call('find_worldbook', { query: '钟楼' })
