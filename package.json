@@ -1,7 +1,7 @@
 {
   "name": "dsh-tavern-pure-writer",
   "displayName": "dsh-tavern-white-glove",
-  "version": "0.2.24",
+  "version": "0.2.25",
   "description": "白手套 Agent 查询写作资料，酒馆自动将自然语言回执交给前台 Agent。",
   "type": "module",
   "main": "lib/index.js",

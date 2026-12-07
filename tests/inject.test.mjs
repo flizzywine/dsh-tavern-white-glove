@@ -79,15 +79,20 @@ test('按对局保存接管开关，默认采用前台请求模型并允许单�
     gameId, frame, context, foregroundSelection: foreground
   })
 
-  assert.deepEqual(await call('settings'), { enabled: true, selection: null, defaultSelection: null, override: false })
+  assert.deepEqual(await call('settings'), { enabled: true, keepSubmitStory: true, selection: null, defaultSelection: null, override: false })
   await prepare('game')
   assert.deepEqual(calls.at(-1), foreground)
   await Promise.all([call('save-settings', { enabled: false }), call('save-settings', { selection: independent })])
   assert.equal(await preparation.forGame('game'), null)
-  assert.deepEqual(await call('settings'), { enabled: false, selection: independent, defaultSelection: null, override: true })
+  assert.deepEqual(await call('settings'), { enabled: false, keepSubmitStory: true, selection: independent, defaultSelection: null, override: true })
   await prepare('another-game')
   assert.deepEqual(calls.at(-1), foreground)
-  await call('save-settings', { enabled: true })
+  await call('save-settings', { enabled: true, keepSubmitStory: false })
+  assert.equal((await preparation.forGame('game')).keepSubmitStory, false)
+  assert.deepEqual(await call('settings'), { enabled: true, keepSubmitStory: false, selection: independent, defaultSelection: null, override: true })
+  await assert.rejects(call('save-settings', { keepSubmitStory: 'none' }), /前台工具配置无效/)
+  await call('save-settings', { keepSubmitStory: true })
+  assert.equal((await preparation.forGame('game')).keepSubmitStory, true)
   await prepare('game')
   assert.deepEqual(calls.at(-1), independent)
   await assert.rejects(call('save-settings', { selection: { ...independent, model: 'removed' } }), /模型已不可用/)
@@ -126,11 +131,11 @@ test('支持设置全局默认白手套模型，新开对局自动沿用且允�
 
   // 设置全局默认模型
   assert.deepEqual(await call('game-1', 'save-settings', { defaultSelection: defaultModel }), {
-    enabled: true, selection: defaultModel, defaultSelection: defaultModel, override: false
+    enabled: true, keepSubmitStory: true, selection: defaultModel, defaultSelection: defaultModel, override: false
   })
   // 新开对局无需再选，自动沿用默认模型
   assert.deepEqual(await call('game-2', 'settings'), {
-    enabled: true, selection: defaultModel, defaultSelection: defaultModel, override: false
+    enabled: true, keepSubmitStory: true, selection: defaultModel, defaultSelection: defaultModel, override: false
   })
   await prepare('game-2')
   assert.deepEqual(calls.at(-1), defaultModel)
@@ -145,7 +150,7 @@ test('支持设置全局默认白手套模型，新开对局自动沿用且允�
 
   // 单局恢复跟随默认
   assert.deepEqual(await call('game-2', 'save-settings', { useDefault: true }), {
-    enabled: true, selection: defaultModel, defaultSelection: defaultModel, override: false
+    enabled: true, keepSubmitStory: true, selection: defaultModel, defaultSelection: defaultModel, override: false
   })
   await prepare('game-2')
   assert.deepEqual(calls.at(-1), defaultModel)

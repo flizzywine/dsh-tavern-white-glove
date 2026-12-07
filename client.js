@@ -58,6 +58,11 @@ window.__ModuleLoader__.load({
             h('label', { className: 'dsh-tavern-background-task' }, '由白手套接管本局写作流程',
               h('input', { type: 'checkbox', role: 'switch', checked: settings?.enabled ?? false, disabled: !settings || saving,
                 onChange: event => void save({ enabled: event.target.checked }) })),
+            h('label', null, '前台工具策略',
+              h('select', { value: settings?.keepSubmitStory === false ? 'none' : 'submit_story', disabled: !settings || saving,
+                onChange: event => void save({ keepSubmitStory: event.target.value === 'submit_story' }) },
+              h('option', { value: 'submit_story' }, '仅保留 submit_story 工具'),
+              h('option', { value: 'none' }, '所有工具和 Skill 全部不保留'))),
             h('label', null, '默认白手套模型（新对局生效）',
               h('select', { value: defaultSelected, disabled: !settings || saving,
                 onChange: event => {
