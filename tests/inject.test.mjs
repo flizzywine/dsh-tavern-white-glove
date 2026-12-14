@@ -79,17 +79,17 @@ test('按对局保存接管开关，默认采用前台请求模型并允许单�
     gameId, frame, context, foregroundSelection: foreground
   })
 
-  assert.deepEqual(await call('settings'), { enabled: true, keepSubmitStory: false, selection: null, defaultSelection: null, override: false })
+  assert.deepEqual(await call('settings'), { enabled: true, defaultEnabled: true, enabledOverride: false, keepSubmitStory: false, selection: null, defaultSelection: null, override: false })
   await prepare('game')
   assert.deepEqual(calls.at(-1), foreground)
   await Promise.all([call('save-settings', { enabled: false }), call('save-settings', { selection: independent })])
   assert.equal(await preparation.forGame('game'), null)
-  assert.deepEqual(await call('settings'), { enabled: false, keepSubmitStory: false, selection: independent, defaultSelection: null, override: true })
+  assert.deepEqual(await call('settings'), { enabled: false, defaultEnabled: true, enabledOverride: true, keepSubmitStory: false, selection: independent, defaultSelection: null, override: true })
   await prepare('another-game')
   assert.deepEqual(calls.at(-1), foreground)
   await call('save-settings', { enabled: true, keepSubmitStory: true })
   assert.equal((await preparation.forGame('game')).keepSubmitStory, true)
-  assert.deepEqual(await call('settings'), { enabled: true, keepSubmitStory: true, selection: independent, defaultSelection: null, override: true })
+  assert.deepEqual(await call('settings'), { enabled: true, defaultEnabled: true, enabledOverride: true, keepSubmitStory: true, selection: independent, defaultSelection: null, override: true })
   await assert.rejects(call('save-settings', { keepSubmitStory: 'none' }), /前台工具配置无效/)
   await call('save-settings', { keepSubmitStory: false })
   assert.equal((await preparation.forGame('game')).keepSubmitStory, false)
@@ -131,11 +131,11 @@ test('支持设置全局默认白手套模型，新开对局自动沿用且允�
 
   // 设置全局默认模型
   assert.deepEqual(await call('game-1', 'save-settings', { defaultSelection: defaultModel }), {
-    enabled: true, keepSubmitStory: false, selection: defaultModel, defaultSelection: defaultModel, override: false
+    enabled: true, defaultEnabled: true, enabledOverride: false, keepSubmitStory: false, selection: defaultModel, defaultSelection: defaultModel, override: false
   })
   // 新开对局无需再选，自动沿用默认模型
   assert.deepEqual(await call('game-2', 'settings'), {
-    enabled: true, keepSubmitStory: false, selection: defaultModel, defaultSelection: defaultModel, override: false
+    enabled: true, defaultEnabled: true, enabledOverride: false, keepSubmitStory: false, selection: defaultModel, defaultSelection: defaultModel, override: false
   })
   await prepare('game-2')
   assert.deepEqual(calls.at(-1), defaultModel)
@@ -150,7 +150,7 @@ test('支持设置全局默认白手套模型，新开对局自动沿用且允�
 
   // 单局恢复跟随默认
   assert.deepEqual(await call('game-2', 'save-settings', { useDefault: true }), {
-    enabled: true, keepSubmitStory: false, selection: defaultModel, defaultSelection: defaultModel, override: false
+    enabled: true, defaultEnabled: true, enabledOverride: false, keepSubmitStory: false, selection: defaultModel, defaultSelection: defaultModel, override: false
   })
   await prepare('game-2')
   assert.deepEqual(calls.at(-1), defaultModel)
@@ -159,6 +159,67 @@ test('支持设置全局默认白手套模型，新开对局自动沿用且允�
   await call('game-1', 'save-settings', { defaultSelection: null })
   await prepare('game-2')
   assert.deepEqual(calls.at(-1), foreground)
+})
+
+test('支持全局默认开关，关闭后新对局默认不启用且不与单局覆盖冲突', async () => {
+  const handlers = new Map()
+  const savedGames = new Map()
+  let savedPlugin = null
+  const preparation = createWritingPreparation({
+    allowed: async () => true,
+    readSources: () => ({ listSkills: () => [] }),
+    runAgent: () => {}
+  })
+  apply({ tavern: {
+    capabilities: { writingPreparation: 8 },
+    handle: (name, handler) => handlers.set(name, handler),
+    readGameData: async ({ gameId }) => structuredClone(savedGames.get(gameId)),
+    saveGameData: async ({ gameId, data }) => savedGames.set(gameId, structuredClone(data)),
+    readPluginData: async () => structuredClone(savedPlugin),
+    savePluginData: async ({ data }) => { savedPlugin = structuredClone(data) },
+    taskModels: async () => ({ catalog: [{ provider: 'fixture', models: [{ id: 'flash' }] }] }),
+    writingPreparation: value => preparation.register('pure-writer', value)
+  } })
+  const call = (gameId, action, args) => handlers.get('dsh-tavern-pure-writer/' + action)({ gameId, ...args })
+
+  // 默认全局开启
+  assert.equal((await call('game-1', 'settings')).defaultEnabled, true)
+  assert.ok(await preparation.forGame('game-1'))
+
+  // 仅修改前台工具策略或模型，不应锁定单局开关覆盖
+  await call('game-1', 'save-settings', { keepSubmitStory: true })
+  assert.equal((await call('game-1', 'settings')).enabledOverride, false)
+
+  // 关闭全局默认开关后，未覆盖的旧对局与新开对局均默认关闭
+  assert.deepEqual(await call('game-1', 'save-settings', { defaultEnabled: false }), {
+    enabled: false, defaultEnabled: false, enabledOverride: false, keepSubmitStory: true, selection: null, defaultSelection: null, override: false
+  })
+  assert.equal(await preparation.forGame('game-1'), null)
+  assert.equal(await preparation.forGame('game-new'), null)
+  assert.deepEqual(await call('game-new', 'settings'), {
+    enabled: false, defaultEnabled: false, enabledOverride: false, keepSubmitStory: false, selection: null, defaultSelection: null, override: false
+  })
+
+  // 单局手动开启只影响当前对局，新开对局仍遵循全局关闭
+  assert.deepEqual(await call('game-1', 'save-settings', { enabled: true }), {
+    enabled: true, defaultEnabled: false, enabledOverride: true, keepSubmitStory: true, selection: null, defaultSelection: null, override: false
+  })
+  assert.ok(await preparation.forGame('game-1'))
+  assert.equal(await preparation.forGame('game-another'), null)
+
+  // 恢复跟随全局默认
+  assert.deepEqual(await call('game-1', 'save-settings', { useDefaultEnabled: true }), {
+    enabled: false, defaultEnabled: false, enabledOverride: false, keepSubmitStory: true, selection: null, defaultSelection: null, override: false
+  })
+  assert.equal(await preparation.forGame('game-1'), null)
+
+  // 参数校验
+  await assert.rejects(call('game-1', 'save-settings', { defaultEnabled: 'no' }), /全局默认开关无效/)
+  await assert.rejects(call('game-1', 'save-settings', { useDefaultEnabled: 'yes' }), /跟随默认开关参数无效/)
+
+  // 重新开启全局默认后，新对局恢复默认启用
+  await call('game-1', 'save-settings', { defaultEnabled: true })
+  assert.ok(await preparation.forGame('game-reopened'))
 })
 
 test('本轮常驻世界书替代开局快照，显式清空时不会恢复旧内容', () => {
@@ -302,7 +363,7 @@ test('世界书和记忆原样交接，变量仅交接白手套提交的剧情�
   const request = projectPureWritingRequest({
     system: '旧 Skill 目录', messages: [], toolChoice: 'any',
     tools: [{ name: 'skill' }, { name: 'grep_lorebook' }, { name: 'submit_story' }]
-  }, { context, injection: pureWritingInjection(frame, material) })
+  }, { context, injection: pureWritingInjection(frame, material), allowSubmitStory: true })
   assert.deepEqual(request.tools, [{ name: 'submit_story' }])
   assert.equal(request.toolChoice, undefined)
   assert.equal(request.system, context.system)
@@ -390,7 +451,9 @@ test('白手套沿用前台的设定与原文历史，前轮的注入随原位�
   assert.doesNotMatch(JSON.stringify(foreground.messages), /钟楼每晚向村民开放/)
   assert.deepEqual(preparation.messages.slice(0, -2), [checkpoint, ...history, player])
   assert.doesNotMatch(JSON.stringify({ preparation, foreground }), /交付本轮完整正文/)
-  assert.deepEqual(foreground.messages.slice(0, -1), preparation.messages.slice(0, -2))
+  assert.equal(foreground.messages[0].role, 'user')
+  assert.match(foreground.messages[0].content[0].text, /前情：她来到镇上。[\s\S]*第 0 次走进钟楼。/)
+  assert.deepEqual(foreground.messages.slice(1, -1), preparation.messages.slice(2, -2))
   assert.deepEqual(preparation.messages.slice(-2), [task, result])
   const injection = foreground.messages.at(-1)
   assert.equal(injection.content[0].text, result.content[0].text)
@@ -407,7 +470,7 @@ test('白手套沿用前台的设定与原文历史，前轮的注入随原位�
   const nextForeground = await strategy.prepareWritingRequest({ ...nativeRequest, messages: nextHistory })
   assert.equal(passes, 2)
   assert.deepEqual(shared.messages, nextHistory)
-  assert.deepEqual(nextForeground.messages, nextHistory)
+  assert.deepEqual(nextForeground.messages.slice(1), nextHistory.slice(2))
   assert.deepEqual(nextForeground.messages.slice(0, foreground.messages.length), foreground.messages)
   assert.deepEqual(nextForeground.messages.filter(message => message.source?.form === 'inject'), [injection])
   assert.deepEqual(persisted, [injection])
